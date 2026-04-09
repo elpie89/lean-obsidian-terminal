@@ -18,6 +18,7 @@ An embedded terminal panel for [Obsidian](https://obsidian.md), powered by [xter
 - Shift+Enter inserts a newline instead of submitting (muscle memory friendly for Claude Code users)
 - Custom background color override with color picker (match your vault theme)
 - Configurable: shell path, font size, font family, cursor blink, scrollback, panel location
+- **Launch profiles**: define custom shell + args + startup command + cwd, each exposed as its own command in the palette (bind a hotkey to "Open terminal: Claude" and you're one keystroke away from your favorite REPL)
 
 ## Installation
 
@@ -63,6 +64,29 @@ An embedded terminal panel for [Obsidian](https://obsidian.md), powered by [xter
 | Notify on completion | Off | Sound + notice when a background tab command finishes |
 | Notification sound | Beep | Choose from Beep, Chime, Ping, or Pop |
 | Notification volume | 50 | Volume for notification sounds (0–100) |
+
+### Launch profiles
+
+A launch profile lets you open a terminal pre-configured with a specific shell, arguments, working directory and a startup command typed automatically into the shell. Each profile becomes its own palette command — `Open terminal: <name>` — so you can bind it to a hotkey.
+
+Configure them in **Settings > Terminal > Launch profiles**. Each profile has:
+
+| Field | Required | Notes |
+|-------|----------|-------|
+| Name | yes | Used for the palette command name |
+| Shell path | no | Overrides the global shell path |
+| Shell arguments | no | Whitespace-separated, no quoting |
+| Startup command | no | Typed into the shell after it starts (e.g. `claude`) |
+| Working directory | no | Defaults to vault root; supports `~` |
+
+You can also pick a **Default profile** that gets used when the terminal panel is opened from cold (the `+` button and "New terminal tab" still open a plain shell).
+
+> **Note:** Adding, renaming or deleting a profile requires reloading Obsidian for the new palette commands to register. Editing the fields of an existing profile applies on the next terminal you open.
+
+**Example — one-keystroke Claude:**
+1. Add profile, name it `Claude`, set startup command to `claude`.
+2. Reload Obsidian.
+3. Open the command palette, find `Open terminal: Claude`, assign a hotkey.
 
 ## How It Works
 

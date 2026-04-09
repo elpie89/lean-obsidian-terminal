@@ -4,6 +4,24 @@ import { THEME_NAMES } from "./themes";
 
 export type NotificationSound = "beep" | "chime" | "ping" | "pop";
 
+/**
+ * A launch profile lets the user open a terminal with custom shell, args, cwd
+ * and an initial command — for example a "Claude" profile that opens a shell
+ * in the vault and immediately runs `claude`. Each profile is exposed as its
+ * own command in the palette so it can be bound to a hotkey.
+ *
+ * All fields except `id` and `name` are optional and fall back to the global
+ * settings / defaults when empty.
+ */
+export interface LaunchProfile {
+  id: string;
+  name: string;
+  shellPath?: string;
+  shellArgs?: string[];
+  startupCommand?: string;
+  cwd?: string;
+}
+
 export interface TerminalPluginSettings {
   shellPath: string;
   fontSize: number;
@@ -16,6 +34,8 @@ export interface TerminalPluginSettings {
   notifyOnCompletion: boolean;
   notificationSound: NotificationSound;
   notificationVolume: number;
+  profiles: LaunchProfile[];
+  defaultProfileId: string;
 }
 
 export const DEFAULT_SETTINGS: TerminalPluginSettings = {
@@ -30,6 +50,8 @@ export const DEFAULT_SETTINGS: TerminalPluginSettings = {
   notifyOnCompletion: false,
   notificationSound: "beep",
   notificationVolume: 50,
+  profiles: [],
+  defaultProfileId: "",
 };
 
 export class TerminalSettingTab extends PluginSettingTab {
@@ -275,6 +297,138 @@ export class TerminalSettingTab extends PluginSettingTab {
           .setDynamicTooltip()
           .onChange(async (value) => {
             this.plugin.settings.notificationVolume = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    // --- Launch Profiles ---
+    new Setting(containerEl).setName("Launch profiles").setHeading();
+
+    const profilesDesc = containerEl.createEl("p", {
+      cls: "setting-item-description",
+    });
+    profilesDesc.setText(
+      "Each profile becomes a command in the palette (\"Open terminal: <name>\") that you can bind to a hotkey. " +
+      "Adding, renaming or removing a profile requires reloading Obsidian for the new commands to take effect. " +
+      "Editing the shell, args, cwd or startup command of an existing profile applies on the next terminal you open."
+    );
+
+    new Setting(containerEl)
+      .setName("Default profile")
+      .setDesc("Used when opening the terminal panel from cold. The + button and \"New terminal tab\" still open a plain shell.")
+      .addDropdown((dropdown) => {
+        dropdown.addOption("", "(none)");
+        for (const p of this.plugin.settings.profiles) {
+          dropdown.addOption(p.id, p.name);
+        }
+        dropdown.setValue(this.plugin.settings.defaultProfileId);
+        dropdown.onChange(async (value: string) => {
+          this.plugin.settings.defaultProfileId = value;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    // One card per profile
+    for (const profile of this.plugin.settings.profiles) {
+      this.renderProfileCard(containerEl, profile);
+    }
+
+    new Setting(containerEl)
+      .addButton((btn) =>
+        btn
+          .setButtonText("Add profile")
+          .setCta()
+          .onClick(async () => {
+            this.plugin.settings.profiles.push({
+              id: `p${Date.now().toString(36)}`,
+              name: "New profile",
+              startupCommand: "",
+            });
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+  }
+
+  private renderProfileCard(containerEl: HTMLElement, profile: LaunchProfile): void {
+    const card = containerEl.createDiv({ cls: "terminal-profile-card" });
+    card.style.border = "1px solid var(--background-modifier-border)";
+    card.style.borderRadius = "6px";
+    card.style.padding = "8px 12px";
+    card.style.marginBottom = "8px";
+
+    new Setting(card)
+      .setName("Name")
+      .addText((text) =>
+        text.setValue(profile.name).onChange(async (value) => {
+          profile.name = value;
+          await this.plugin.saveSettings();
+        })
+      )
+      .addExtraButton((btn) =>
+        btn
+          .setIcon("trash")
+          .setTooltip("Delete profile")
+          .onClick(async () => {
+            this.plugin.settings.profiles =
+              this.plugin.settings.profiles.filter((p) => p.id !== profile.id);
+            if (this.plugin.settings.defaultProfileId === profile.id) {
+              this.plugin.settings.defaultProfileId = "";
+            }
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+
+    new Setting(card)
+      .setName("Shell path")
+      .setDesc("Optional. Overrides the global shell path for this profile.")
+      .addText((text) =>
+        text
+          .setPlaceholder("Use global shell")
+          .setValue(profile.shellPath ?? "")
+          .onChange(async (value) => {
+            profile.shellPath = value || undefined;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(card)
+      .setName("Shell arguments")
+      .setDesc("Optional. Whitespace-separated. No quoting — for complex args, use a wrapper script.")
+      .addText((text) =>
+        text
+          .setPlaceholder("e.g. -NoLogo -NoProfile")
+          .setValue((profile.shellArgs ?? []).join(" "))
+          .onChange(async (value) => {
+            const parts = value.split(/\s+/).filter(Boolean);
+            profile.shellArgs = parts.length > 0 ? parts : undefined;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(card)
+      .setName("Startup command")
+      .setDesc("Typed into the shell after it starts. Example: claude")
+      .addText((text) =>
+        text
+          .setPlaceholder("(none)")
+          .setValue(profile.startupCommand ?? "")
+          .onChange(async (value) => {
+            profile.startupCommand = value || undefined;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(card)
+      .setName("Working directory")
+      .setDesc("Optional. Defaults to vault root. Use ~ for your home directory.")
+      .addText((text) =>
+        text
+          .setPlaceholder("Vault root")
+          .setValue(profile.cwd ?? "")
+          .onChange(async (value) => {
+            profile.cwd = value || undefined;
             await this.plugin.saveSettings();
           })
       );

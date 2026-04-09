@@ -4,9 +4,24 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { PtyManager } from "./pty-manager";
 import { getTheme } from "./themes";
-import type { TerminalPluginSettings } from "./settings";
+import type { LaunchProfile, TerminalPluginSettings } from "./settings";
 import type { NotificationSound } from "./settings";
 import type { BinaryManager } from "./binary-manager";
+
+/** Expand a leading `~` or `~/` (or `~\\`) to the user's home directory. */
+function expandHome(p: string): string {
+  if (!p) return p;
+  if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) {
+    try {
+      const os = window.require("os") as typeof import("os");
+      const home = os.homedir();
+      return p === "~" ? home : home + p.slice(1);
+    } catch {
+      return p;
+    }
+  }
+  return p;
+}
 
 export const TAB_COLORS = [
   { name: "None", value: "" },
@@ -141,10 +156,10 @@ export class TerminalTabManager {
     this.onTabsEmpty = onTabsEmpty;
   }
 
-  createTab(): TerminalSession {
+  createTab(profile?: LaunchProfile): TerminalSession {
     sessionCounter++;
     const id = `terminal-${sessionCounter}`;
-    const name = `Terminal ${sessionCounter}`;
+    const name = profile?.name ? profile.name : `Terminal ${sessionCounter}`;
 
     // Create container for this session
     const containerEl = this.terminalHostEl.createDiv({ cls: "terminal-session" });
@@ -229,8 +244,12 @@ export class TerminalTabManager {
         return;
       }
 
+      const profileShell = profile?.shellPath || this.settings.shellPath;
+      const profileCwd = profile?.cwd ? expandHome(profile.cwd) : this.cwd;
+      const profileArgs = profile?.shellArgs;
+
       try {
-        pty.spawn(this.settings.shellPath, this.cwd, cols, rows);
+        pty.spawn(profileShell, profileCwd, cols, rows, undefined, profileArgs);
       } catch (err) {
         const message = err instanceof Error ? err.message : "unknown error";
         console.error("Terminal: failed to spawn shell", err);
@@ -251,6 +270,15 @@ export class TerminalTabManager {
       pty.onExit(() => {
         this.closeTab(session.id);
       });
+
+      // Profile startup command — typed into the shell after a small delay so
+      // the shell prompt has had time to draw. Trailing \r submits it.
+      if (profile?.startupCommand) {
+        const cmd = profile.startupCommand;
+        setTimeout(() => {
+          pty.write(cmd + "\r");
+        }, 250);
+      }
     }, 100);
 
     return session;

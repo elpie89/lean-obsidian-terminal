@@ -3,12 +3,15 @@ import { VIEW_TYPE_TERMINAL, ICON_TERMINAL } from "./constants";
 import { TerminalView } from "./terminal-view";
 import { TerminalSettingTab } from "./settings";
 import { DEFAULT_SETTINGS } from "./settings";
-import type { TerminalPluginSettings } from "./settings";
+import type { LaunchProfile, TerminalPluginSettings } from "./settings";
 import { BinaryManager } from "./binary-manager";
 
 export default class TerminalPlugin extends Plugin {
   settings: TerminalPluginSettings = DEFAULT_SETTINGS;
   binaryManager!: BinaryManager;
+  // Stashed by openWithProfile() so the view's onOpen() can pick up the
+  // profile to launch into the first tab. Cleared on read.
+  private pendingProfileId: string | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -64,6 +67,17 @@ export default class TerminalPlugin extends Plugin {
       callback: () => void this.openTerminalInNewPane(),
     });
 
+    // Per-profile commands. Registered once at load — adding/renaming a
+    // profile in settings requires reloading Obsidian for the new commands
+    // to appear in the palette. The settings UI tells the user this.
+    for (const profile of this.settings.profiles) {
+      this.addCommand({
+        id: `open-terminal-profile-${profile.id}`,
+        name: `Open terminal: ${profile.name}`,
+        callback: () => void this.openWithProfile(profile),
+      });
+    }
+
     // Settings tab
     this.addSettingTab(new TerminalSettingTab(this.app, this));
   }
@@ -91,6 +105,39 @@ export default class TerminalPlugin extends Plugin {
       await leaf.setViewState({ type: VIEW_TYPE_TERMINAL, active: true });
       void this.app.workspace.revealLeaf(leaf);
     }
+  }
+
+  /**
+   * Opens the terminal launching the given profile. If a terminal view is
+   * already open the profile becomes a new tab inside it; otherwise the view
+   * is opened and the profile is stashed for the view's first tab.
+   */
+  async openWithProfile(profile: LaunchProfile): Promise<void> {
+    const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_TERMINAL);
+    if (existing.length > 0) {
+      const view = existing[0].view as TerminalView;
+      view.createTabWithProfile(profile);
+      void this.app.workspace.revealLeaf(existing[0]);
+      return;
+    }
+
+    this.pendingProfileId = profile.id;
+    await this.activateTerminal();
+  }
+
+  /** Read-and-clear the profile stashed by openWithProfile(), if any. */
+  consumePendingProfile(): LaunchProfile | null {
+    const id = this.pendingProfileId;
+    this.pendingProfileId = null;
+    if (!id) return null;
+    return this.settings.profiles.find((p) => p.id === id) ?? null;
+  }
+
+  /** Returns the configured default profile, or null if none/missing. */
+  getDefaultProfile(): LaunchProfile | null {
+    const id = this.settings.defaultProfileId;
+    if (!id) return null;
+    return this.settings.profiles.find((p) => p.id === id) ?? null;
   }
 
   closeTerminal(): void {

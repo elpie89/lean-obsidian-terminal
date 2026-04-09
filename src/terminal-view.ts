@@ -1,6 +1,7 @@
 import { FileSystemAdapter, ItemView, WorkspaceLeaf } from "obsidian";
 import { VIEW_TYPE_TERMINAL, ICON_TERMINAL } from "./constants";
 import { TerminalTabManager } from "./terminal-tab-manager";
+import type { LaunchProfile } from "./settings";
 import type TerminalPlugin from "./main";
 
 export class TerminalView extends ItemView {
@@ -64,7 +65,13 @@ export class TerminalView extends ItemView {
       undefined,
       () => this.leaf.detach()
     );
-    this.tabManager.createTab();
+
+    // The plugin may have stashed a profile to launch with (e.g. the user
+    // ran "Open terminal: Claude" while no view was open). Otherwise fall
+    // back to the configured default profile if any.
+    const pending = this.plugin.consumePendingProfile();
+    const initial = pending ?? this.plugin.getDefaultProfile();
+    this.tabManager.createTab(initial ?? undefined);
 
     // Resize observer for auto-fit
     this.resizeObserver = new ResizeObserver(() => {
@@ -86,6 +93,10 @@ export class TerminalView extends ItemView {
 
   createNewTab(): void {
     this.tabManager?.createTab();
+  }
+
+  createTabWithProfile(profile: LaunchProfile): void {
+    this.tabManager?.createTab(profile);
   }
 
   getTabManager(): TerminalTabManager | null {

@@ -97,13 +97,19 @@ export class PtyManager {
     cwd: string,
     cols: number,
     rows: number,
-    env?: Record<string, string>
+    env?: Record<string, string>,
+    shellArgsOverride?: string[]
   ): void {
     this.nodePty = loadNodePty(this.pluginDir);
 
     const shell = shellPath || getDefaultShell();
     validateShellPath(shell);
-    const baseArgs = getShellArgs(shell);
+    // A profile may override the shell args entirely; otherwise use the
+    // platform/shell defaults from getShellArgs().
+    const baseArgs =
+      shellArgsOverride && shellArgsOverride.length > 0
+        ? shellArgsOverride
+        : getShellArgs(shell);
 
     // Inject shell integration hooks
     const si = getShellIntegration(shell, this.pluginDir);
